@@ -14,11 +14,11 @@ use rustls::{
 };
 use std::{net::SocketAddr, sync::Arc};
 
-pub struct WebTransportClient {
+pub struct Client {
     endpoint: Endpoint,
 }
 
-impl WebTransportClient {
+impl Client {
     /// Creates a new WebTransport client.
     ///
     /// # Errors

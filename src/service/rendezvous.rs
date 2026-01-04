@@ -6,7 +6,7 @@ pub enum RendezvousRequest {
     Register { name: String },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RendezvousResponse {
     Registered { id: u64 },
 }
@@ -14,18 +14,18 @@ pub enum RendezvousResponse {
 #[derive(Debug, Clone)]
 struct Registration {}
 
-pub struct RendezvousActor {
+pub struct RendezvousService {
     registrations: HashMap<u64, Registration>,
     next_id: u64,
 }
 
-impl Default for RendezvousActor {
+impl Default for RendezvousService {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl RendezvousActor {
+impl RendezvousService {
     pub fn new() -> Self {
         Self {
             registrations: HashMap::new(),

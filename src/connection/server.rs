@@ -8,12 +8,12 @@ use quinn::{Connection, Endpoint, RecvStream, SendStream, ServerConfig};
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
 use std::{net::SocketAddr, sync::Arc};
 
-pub struct WebTransportServer {
+pub struct Server {
     endpoint: Endpoint,
     rendezvous: Node<Ready>,
 }
 
-impl WebTransportServer {
+impl Server {
     /// Creates a new WebTransport server.
     ///
     /// # Errors
@@ -28,11 +28,15 @@ impl WebTransportServer {
         })
     }
 
+    pub fn spawn(self) -> tokio::task::JoinHandle<Result<()>> {
+        tokio::spawn(async move { self.run().await })
+    }
+
     /// Runs the server, accepting incoming connections.
     ///
     /// # Errors
     /// Returns an error if there's a problem with the server endpoint.
-    pub async fn run(self) -> Result<()> {
+    async fn run(self) -> Result<()> {
         println!(
             "WebTransport server listening on {}",
             self.endpoint.local_addr()?

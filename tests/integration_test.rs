@@ -1,17 +1,15 @@
 use messhy::{
-    connection::{client::WebTransportClient, server::WebTransportServer},
+    connection::{client::Client, server::Server},
     messages::{Request, Response},
     node::Node,
-    service::rendezvous::{self, RendezvousResponse},
+    service::rendezvous::{RendezvousRequest, RendezvousResponse},
 };
 use std::time::Duration;
 use tokio::time::sleep;
 
-fn init_crypto() {
-    rustls::crypto::ring::default_provider()
-        .install_default()
-        .ok();
-}
+use crate::common::init_crypto;
+
+mod common;
 
 #[tokio::test]
 async fn test_server_client_communication() {
@@ -19,21 +17,15 @@ async fn test_server_client_communication() {
     let addr = "127.0.0.1:14433".parse().unwrap();
 
     let node = Node::new();
-    let server = WebTransportServer::new(addr, node).unwrap();
-
-    tokio::spawn(async move {
-        server.run().await.unwrap();
-    });
+    Server::new(addr, node).unwrap().spawn();
 
     sleep(Duration::from_millis(100)).await;
 
-    let client = WebTransportClient::new().unwrap();
+    let client = Client::new().unwrap();
     let connection = client.connect(addr).await.unwrap();
 
     let message = b"Hello from test!";
-    let response = WebTransportClient::send_message(&connection, message)
-        .await
-        .unwrap();
+    let response = Client::send_message(&connection, message).await.unwrap();
 
     let response_str = String::from_utf8_lossy(&response);
     assert!(response_str.contains("received"));
@@ -48,23 +40,17 @@ async fn test_register_request() {
     let addr = "127.0.0.1:14436".parse().unwrap();
 
     let node = Node::new();
-    let server = WebTransportServer::new(addr, node).unwrap();
-
-    tokio::spawn(async move {
-        server.run().await.unwrap();
-    });
+    Server::new(addr, node).unwrap().spawn();
 
     sleep(Duration::from_millis(100)).await;
 
-    let client = WebTransportClient::new().unwrap();
+    let client = Client::new().unwrap();
     let connection = client.connect(addr).await.unwrap();
 
-    let request = Request::Rendezvous(rendezvous::RendezvousRequest::Register {
+    let request = Request::Rendezvous(RendezvousRequest::Register {
         name: "TestUser".to_string(),
     });
-    let response = WebTransportClient::send_request(&connection, &request)
-        .await
-        .unwrap();
+    let response = Client::send_request(&connection, &request).await.unwrap();
 
     match response {
         Response::Rendezvous(RendezvousResponse::Registered { id }) => {
@@ -86,18 +72,14 @@ async fn test_datagram_send() {
     let addr = "127.0.0.1:14434".parse().unwrap();
 
     let node = Node::new();
-    let server = WebTransportServer::new(addr, node).unwrap();
-
-    tokio::spawn(async move {
-        server.run().await.unwrap();
-    });
+    Server::new(addr, node).unwrap().spawn();
 
     sleep(Duration::from_millis(100)).await;
 
-    let client = WebTransportClient::new().unwrap();
+    let client = Client::new().unwrap();
     let connection = client.connect(addr).await.unwrap();
 
-    let result = WebTransportClient::send_datagram(&connection, b"Test datagram");
+    let result = Client::send_datagram(&connection, b"Test datagram");
     assert!(result.is_ok());
 
     sleep(Duration::from_millis(100)).await;
@@ -111,20 +93,16 @@ async fn test_multiple_messages() {
     let addr = "127.0.0.1:14435".parse().unwrap();
 
     let node = Node::new();
-    let server = WebTransportServer::new(addr, node).unwrap();
-
-    tokio::spawn(async move {
-        server.run().await.unwrap();
-    });
+    Server::new(addr, node).unwrap().spawn();
 
     sleep(Duration::from_millis(100)).await;
 
-    let client = WebTransportClient::new().unwrap();
+    let client = Client::new().unwrap();
     let connection = client.connect(addr).await.unwrap();
 
     for i in 0..5 {
         let message = format!("Message {i}");
-        let response = WebTransportClient::send_message(&connection, message.as_bytes())
+        let response = Client::send_message(&connection, message.as_bytes())
             .await
             .unwrap();
         assert!(!response.is_empty());
