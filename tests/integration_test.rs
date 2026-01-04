@@ -1,4 +1,9 @@
-use messhy::{client::WebTransportClient, server::WebTransportServer};
+use messhy::{
+    client::WebTransportClient,
+    messages::{Request, Response},
+    server::WebTransportServer,
+    services::rendezvous::{self, RendezvousResponse},
+};
 use std::time::Duration;
 use tokio::time::sleep;
 
@@ -34,6 +39,43 @@ async fn test_server_client_communication() {
     assert!(response_str.contains(&message.len().to_string()));
 
     println!("✓ Bidirectional stream test passed");
+}
+
+#[tokio::test]
+async fn test_register_request() {
+    init_crypto();
+    let addr = "127.0.0.1:14436".parse().unwrap();
+
+    let server = WebTransportServer::new(addr).unwrap();
+
+    tokio::spawn(async move {
+        server.run().await.unwrap();
+    });
+
+    sleep(Duration::from_millis(100)).await;
+
+    let client = WebTransportClient::new().unwrap();
+    let connection = client.connect(addr).await.unwrap();
+
+    let request = Request::Rendezvous(rendezvous::RendezvousRequest::Register {
+        name: "TestUser".to_string(),
+    });
+    let response = WebTransportClient::send_request(&connection, &request)
+        .await
+        .unwrap();
+
+    match response {
+        Response::Rendezvous(RendezvousResponse::Registered { id }) => {
+            assert!(id > 0);
+            println!("✓ Register request test passed with ID: {id}");
+        }
+        Response::Error { message } => {
+            panic!("Unexpected error response: {message}");
+        }
+        _ => {
+            panic!("Unexpected response variant");
+        }
+    }
 }
 
 #[tokio::test]

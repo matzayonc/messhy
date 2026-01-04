@@ -1,4 +1,10 @@
-use messhy::{Result, client::WebTransportClient, server::WebTransportServer};
+use messhy::{
+    Result,
+    client::WebTransportClient,
+    messages::{Request, Response},
+    server::WebTransportServer,
+    services::rendezvous::{RendezvousRequest, RendezvousResponse},
+};
 use std::{env, time::Duration};
 
 #[tokio::main]
@@ -8,7 +14,7 @@ async fn main() -> Result<()> {
     if args.len() < 2 {
         println!("Usage:");
         println!("  {} server [port]", args[0]);
-        println!("  {} client [server_addr:port] [message]", args[0]);
+        println!("  {} client [server_addr:port] [name]", args[0]);
         return Ok(());
     }
 
@@ -24,14 +30,28 @@ async fn main() -> Result<()> {
                 .get(2)
                 .unwrap_or(&"127.0.0.1:4433".to_string())
                 .parse()?;
-            let message: &str = args.get(3).map_or("Hello, WebTransport!", String::as_str);
+            let name = args.get(3).map_or("Alice", String::as_str);
 
             let client = WebTransportClient::new()?;
             let connection = client.connect(server_addr).await?;
 
-            let response =
-                WebTransportClient::send_message(&connection, message.as_bytes()).await?;
-            println!("Server response: {}", String::from_utf8_lossy(&response));
+            // Send a rendezvous register request
+            let request = Request::Rendezvous(RendezvousRequest::Register {
+                name: name.to_string(),
+            });
+            let response = WebTransportClient::send_request(&connection, &request).await?;
+
+            match response {
+                Response::Rendezvous(RendezvousResponse::Registered { id }) => {
+                    println!("Successfully registered '{name}' with ID: {id}");
+                }
+                Response::Error { message } => {
+                    eprintln!("Registration failed: {message}");
+                }
+                _ => {
+                    eprintln!("Unexpected response type");
+                }
+            }
 
             WebTransportClient::send_datagram(&connection, b"Datagram test")?;
 

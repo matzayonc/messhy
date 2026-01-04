@@ -1,4 +1,8 @@
-use crate::Result;
+use crate::{
+    Result,
+    messages::{Request, Response},
+};
+use bincode::serde::{decode_from_slice, encode_to_vec};
 use quinn::{ClientConfig, Connection, Endpoint};
 use rustls::{
     DigitallySignedStruct, SignatureScheme,
@@ -51,6 +55,17 @@ impl WebTransportClient {
         let response = recv.read_to_end(1024 * 1024).await?;
         println!("Received response: {} bytes", response.len());
 
+        Ok(response)
+    }
+
+    /// Sends a request and waits for a response.
+    ///
+    /// # Errors
+    /// Returns an error if the request cannot be sent or response cannot be received.
+    pub async fn send_request(connection: &Connection, request: &Request) -> Result<Response> {
+        let request_bytes = encode_to_vec(request, bincode::config::standard())?;
+        let response_bytes = Self::send_message(connection, &request_bytes).await?;
+        let (response, _) = decode_from_slice(&response_bytes, bincode::config::standard())?;
         Ok(response)
     }
 

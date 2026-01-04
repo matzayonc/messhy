@@ -34,6 +34,12 @@ pub enum Error {
 
     #[error("TLS error: {0}")]
     Tls(#[from] rustls::Error),
+
+    #[error("Serialization error: {0}")]
+    Serialization(#[from] bincode::error::EncodeError),
+
+    #[error("Deserialization error: {0}")]
+    Deserialization(#[from] bincode::error::DecodeError),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
