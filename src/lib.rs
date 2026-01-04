@@ -1,7 +1,7 @@
-pub mod client;
+pub mod connection;
 pub mod error;
 pub mod messages;
-pub mod server;
-pub mod services;
+pub mod node;
+pub mod service;
 
 pub use error::{Error, Result};

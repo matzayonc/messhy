@@ -1,4 +1,8 @@
-use crate::{Result, services::rendezvous::RendezvousService};
+use crate::{
+    Result,
+    messages::Request,
+    node::{Node, Prepared, Ready},
+};
 use bincode::serde::{decode_from_slice, encode_to_vec};
 use quinn::{Connection, Endpoint, RecvStream, SendStream, ServerConfig};
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
@@ -6,7 +10,7 @@ use std::{net::SocketAddr, sync::Arc};
 
 pub struct WebTransportServer {
     endpoint: Endpoint,
-    rendezvous: Arc<RendezvousService>,
+    rendezvous: Node<Ready>,
 }
 
 impl WebTransportServer {
@@ -14,13 +18,13 @@ impl WebTransportServer {
     ///
     /// # Errors
     /// Returns an error if the server cannot be created or bound to the address.
-    pub fn new(addr: SocketAddr) -> Result<Self> {
+    pub fn new(addr: SocketAddr, node: Node<Prepared>) -> Result<Self> {
         let (server_config, _cert) = configure_server()?;
         let endpoint = Endpoint::server(server_config, addr)?;
 
         Ok(Self {
             endpoint,
-            rendezvous: Arc::new(RendezvousService::new()),
+            rendezvous: node.spawn(),
         })
     }
 
@@ -35,7 +39,7 @@ impl WebTransportServer {
         );
 
         while let Some(incoming) = self.endpoint.accept().await {
-            let rendezvous = Arc::clone(&self.rendezvous);
+            let rendezvous = self.rendezvous.clone();
             tokio::spawn(async move {
                 match incoming.await {
                     Ok(connection) => {
@@ -54,10 +58,7 @@ impl WebTransportServer {
     }
 }
 
-async fn handle_connection(
-    connection: Connection,
-    rendezvous: Arc<crate::services::rendezvous::RendezvousService>,
-) -> Result<()> {
+async fn handle_connection(connection: Connection, handler: Node<Ready>) -> Result<()> {
     let remote_addr = connection.remote_address();
     println!("New connection from: {remote_addr}");
 
@@ -66,8 +67,8 @@ async fn handle_connection(
             stream = connection.accept_bi() => {
                 match stream {
                     Ok((send, recv)) => {
-                        let rendezvous = Arc::clone(&rendezvous);
-                        tokio::spawn(handle_bidirectional_stream(send, recv, rendezvous));
+                        let handler = handler.clone();
+                        tokio::spawn(handle_bidirectional_stream(send, recv, handler));
                     }
                     Err(e) => {
                         println!("Connection closed: {e}");
@@ -94,20 +95,15 @@ async fn handle_connection(
 async fn handle_bidirectional_stream(
     mut send: SendStream,
     mut recv: RecvStream,
-    rendezvous: Arc<crate::services::rendezvous::RendezvousService>,
+    node: Node<Ready>,
 ) -> Result<()> {
     let data = recv.read_to_end(1024 * 1024).await?;
     println!("Received {} bytes on stream", data.len());
 
     // Try to deserialize as a Request
-    let response = match decode_from_slice::<crate::messages::Request, _>(
-        &data,
-        bincode::config::standard(),
-    ) {
-        Ok((crate::messages::Request::Rendezvous(rendezvous_req), _)) => {
-            let rendezvous_resp = rendezvous.handle_request(rendezvous_req);
-            crate::messages::Response::Rendezvous(rendezvous_resp)
-        }
+    let request = decode_from_slice::<Request, _>(&data, bincode::config::standard());
+    let response = match request {
+        Ok((request, _)) => node.handle_request(request).await,
         Err(_) => {
             // Fallback to echo for raw bytes
             let response = format!("Echo: received {} bytes", data.len());

@@ -1,14 +1,16 @@
 use serde::{Deserialize, Serialize};
 
+use crate::service::rendezvous::{RendezvousRequest, RendezvousResponse};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum Request {
-    Rendezvous(crate::services::rendezvous::RendezvousRequest),
+    Rendezvous(RendezvousRequest),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum Response {
-    Rendezvous(crate::services::rendezvous::RendezvousResponse),
+    Rendezvous(RendezvousResponse),
     Error { message: String },
 }

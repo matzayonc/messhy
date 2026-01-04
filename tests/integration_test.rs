@@ -1,8 +1,8 @@
 use messhy::{
-    client::WebTransportClient,
+    connection::{client::WebTransportClient, server::WebTransportServer},
     messages::{Request, Response},
-    server::WebTransportServer,
-    services::rendezvous::{self, RendezvousResponse},
+    node::Node,
+    service::rendezvous::{self, RendezvousResponse},
 };
 use std::time::Duration;
 use tokio::time::sleep;
@@ -18,7 +18,8 @@ async fn test_server_client_communication() {
     init_crypto();
     let addr = "127.0.0.1:14433".parse().unwrap();
 
-    let server = WebTransportServer::new(addr).unwrap();
+    let node = Node::new();
+    let server = WebTransportServer::new(addr, node).unwrap();
 
     tokio::spawn(async move {
         server.run().await.unwrap();
@@ -46,7 +47,8 @@ async fn test_register_request() {
     init_crypto();
     let addr = "127.0.0.1:14436".parse().unwrap();
 
-    let server = WebTransportServer::new(addr).unwrap();
+    let node = Node::new();
+    let server = WebTransportServer::new(addr, node).unwrap();
 
     tokio::spawn(async move {
         server.run().await.unwrap();
@@ -83,7 +85,8 @@ async fn test_datagram_send() {
     init_crypto();
     let addr = "127.0.0.1:14434".parse().unwrap();
 
-    let server = WebTransportServer::new(addr).unwrap();
+    let node = Node::new();
+    let server = WebTransportServer::new(addr, node).unwrap();
 
     tokio::spawn(async move {
         server.run().await.unwrap();
@@ -107,7 +110,8 @@ async fn test_multiple_messages() {
     init_crypto();
     let addr = "127.0.0.1:14435".parse().unwrap();
 
-    let server = WebTransportServer::new(addr).unwrap();
+    let node = Node::new();
+    let server = WebTransportServer::new(addr, node).unwrap();
 
     tokio::spawn(async move {
         server.run().await.unwrap();

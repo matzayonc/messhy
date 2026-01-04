@@ -3,14 +3,6 @@ name = "messhy"
 version = "0.1.0"
 edition = "2024"
 
-[lib]
-name = "messhy"
-path = "src/lib.rs"
-
-[[bin]]
-name = "messhy"
-path = "src/main.rs"
-
 [dependencies]
 quinn = "0.11"
 rustls = { version = "0.23", features = ["ring"] }
