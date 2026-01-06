@@ -89,7 +89,7 @@ impl Client {
     }
 }
 
-fn configure_client() -> ClientConfig {
+pub fn configure_client() -> ClientConfig {
     let crypto = rustls::ClientConfig::builder()
         .dangerous()
         .with_custom_certificate_verifier(SkipServerVerification::new())

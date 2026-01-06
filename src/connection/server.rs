@@ -1,29 +1,36 @@
 use crate::{
-    Result,
+    Error, Result,
+    connection::client::configure_client,
     messages::Request,
     node::{Node, Prepared, Ready},
 };
 use bincode::serde::{decode_from_slice, encode_to_vec};
-use quinn::{Connection, Endpoint, Incoming, RecvStream, SendStream, ServerConfig};
+use quinn::{Connecting, Connection, Endpoint, Incoming, RecvStream, SendStream, ServerConfig};
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
 use std::{net::SocketAddr, sync::Arc};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{debug, error, info};
 
+type ConnectionToOpen = (SocketAddr, String, oneshot::Sender<Result<Connecting>>);
+
 pub struct Server {
     endpoint: Endpoint,
     node: Node<Ready>,
-    requests: mpsc::Receiver<Request>,
+    requests: mpsc::Receiver<ConnectionToOpen>,
     handle: ServerHandle,
 }
 
 #[derive(Debug, Clone)]
-pub struct ServerHandle(mpsc::Sender<Request>);
+pub struct ServerHandle(mpsc::Sender<ConnectionToOpen>);
 
 impl ServerHandle {
-    pub async fn send(&self, request: Request) -> Result<()> {
-        self.0.send(request).await?;
-        Ok(())
+    pub async fn connect(&self, address: SocketAddr, name: String) -> Result<Connection> {
+        let (responder, receiver) = oneshot::channel();
+        self.0.send((address, name, responder)).await?;
+        let connecting = receiver.await??;
+        let connection = connecting.await?;
+        info!(remote = %connection.remote_address(), "connected to server");
+        Ok(connection)
     }
 }
 
@@ -70,15 +77,23 @@ impl Server {
                 Some(incoming) = self.endpoint.accept() => {
                     self.handle_incoming_connection(incoming);
                 }
-                Some(request) = self.requests.recv() => {
-                    debug!(?request, "received request from channel");
-                    // TODO: Handle the request
+                Some(endpoint) = self.requests.recv() => {
+                    self.open_connection(endpoint).await;
                 }
                 else => break,
             }
         }
 
         Ok(())
+    }
+
+    async fn open_connection(&self, endpoint: ConnectionToOpen) {
+        let (addr, host, responder) = endpoint;
+        let connection = self
+            .endpoint
+            .connect_with(configure_client(), addr, &host)
+            .map_err(Error::from);
+        responder.send(connection).unwrap();
     }
 
     fn handle_incoming_connection(&self, incoming: Incoming) {
