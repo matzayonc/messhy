@@ -4,13 +4,27 @@ use crate::{
     node::{Node, Prepared, Ready},
 };
 use bincode::serde::{decode_from_slice, encode_to_vec};
-use quinn::{Connection, Endpoint, RecvStream, SendStream, ServerConfig};
+use quinn::{Connection, Endpoint, Incoming, RecvStream, SendStream, ServerConfig};
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
 use std::{net::SocketAddr, sync::Arc};
+use tokio::sync::{mpsc, oneshot};
+use tracing::{debug, error, info};
 
 pub struct Server {
     endpoint: Endpoint,
-    rendezvous: Node<Ready>,
+    node: Node<Ready>,
+    requests: mpsc::Receiver<Request>,
+    handle: ServerHandle,
+}
+
+#[derive(Debug, Clone)]
+pub struct ServerHandle(mpsc::Sender<Request>);
+
+impl ServerHandle {
+    pub async fn send(&self, request: Request) -> Result<()> {
+        self.0.send(request).await?;
+        Ok(())
+    }
 }
 
 impl Server {
@@ -22,49 +36,75 @@ impl Server {
         let (server_config, _cert) = configure_server()?;
         let endpoint = Endpoint::server(server_config, addr)?;
 
+        let (sender, receiver) = mpsc::channel(32);
+        let requests = receiver;
+        let handle = ServerHandle(sender);
+
         Ok(Self {
             endpoint,
-            rendezvous: node.spawn(),
+            node: node.spawn(),
+            requests,
+            handle,
         })
     }
 
-    pub fn spawn(self) -> tokio::task::JoinHandle<Result<()>> {
-        tokio::spawn(async move { self.run().await })
+    pub async fn spawn(self) -> tokio::task::JoinHandle<Result<()>> {
+        let (sender, receiver) = oneshot::channel();
+        let handle = tokio::spawn(async move {
+            sender.send(()).expect("failed to send start signal");
+            self.run().await
+        });
+        receiver.await.expect("failed to receive start signal");
+        handle
     }
 
     /// Runs the server, accepting incoming connections.
     ///
     /// # Errors
     /// Returns an error if there's a problem with the server endpoint.
-    async fn run(self) -> Result<()> {
-        println!(
-            "WebTransport server listening on {}",
-            self.endpoint.local_addr()?
-        );
+    async fn run(mut self) -> Result<()> {
+        info!(addr = %self.endpoint.local_addr()?, "server listening");
 
-        while let Some(incoming) = self.endpoint.accept().await {
-            let rendezvous = self.rendezvous.clone();
-            tokio::spawn(async move {
-                match incoming.await {
-                    Ok(connection) => {
-                        if let Err(e) = handle_connection(connection, rendezvous).await {
-                            eprintln!("Connection error: {e}");
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("Incoming connection error: {e}");
-                    }
+        loop {
+            tokio::select! {
+                Some(incoming) = self.endpoint.accept() => {
+                    self.handle_incoming_connection(incoming);
                 }
-            });
+                Some(request) = self.requests.recv() => {
+                    debug!(?request, "received request from channel");
+                    // TODO: Handle the request
+                }
+                else => break,
+            }
         }
 
         Ok(())
+    }
+
+    fn handle_incoming_connection(&self, incoming: Incoming) {
+        let rendezvous = self.node.clone();
+        tokio::spawn(async move {
+            match incoming.await {
+                Ok(connection) => {
+                    if let Err(e) = handle_connection(connection, rendezvous).await {
+                        error!(error = %e, "connection error");
+                    }
+                }
+                Err(e) => {
+                    error!(error = %e, "incoming connection error");
+                }
+            }
+        });
+    }
+
+    pub fn handle(&self) -> ServerHandle {
+        self.handle.clone()
     }
 }
 
 async fn handle_connection(connection: Connection, handler: Node<Ready>) -> Result<()> {
     let remote_addr = connection.remote_address();
-    println!("New connection from: {remote_addr}");
+    info!(remote = %remote_addr, "new connection");
 
     loop {
         tokio::select! {
@@ -72,10 +112,10 @@ async fn handle_connection(connection: Connection, handler: Node<Ready>) -> Resu
                 match stream {
                     Ok((send, recv)) => {
                         let handler = handler.clone();
-                        tokio::spawn(handle_bidirectional_stream(send, recv, handler));
+                        tokio::spawn(handle_bidirectional_stream(send, recv, handler, remote_addr));
                     }
                     Err(e) => {
-                        println!("Connection closed: {e}");
+                        debug!(error = %e, "connection closed");
                         break;
                     }
                 }
@@ -83,10 +123,10 @@ async fn handle_connection(connection: Connection, handler: Node<Ready>) -> Resu
             dgram = connection.read_datagram() => {
                 match dgram {
                     Ok(data) => {
-                        println!("Received datagram: {} bytes", data.len());
+                        debug!(bytes = data.len(), "received datagram");
                     }
                     Err(e) => {
-                        println!("Datagram error: {e}");
+                        debug!(error = %e, "datagram error");
                     }
                 }
             }
@@ -100,14 +140,15 @@ async fn handle_bidirectional_stream(
     mut send: SendStream,
     mut recv: RecvStream,
     node: Node<Ready>,
+    remote_addr: SocketAddr,
 ) -> Result<()> {
     let data = recv.read_to_end(1024 * 1024).await?;
-    println!("Received {} bytes on stream", data.len());
+    debug!(bytes = data.len(), "received stream data");
 
     // Try to deserialize as a Request
     let request = decode_from_slice::<Request, _>(&data, bincode::config::standard());
     let response = match request {
-        Ok((request, _)) => node.handle_request(request).await,
+        Ok((request, _)) => node.handle_request(request, remote_addr).await,
         Err(_) => {
             // Fallback to echo for raw bytes
             let response = format!("Echo: received {} bytes", data.len());

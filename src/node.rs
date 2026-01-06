@@ -1,3 +1,5 @@
+use std::net::SocketAddr;
+
 use tokio::sync::{mpsc, oneshot};
 
 use crate::{
@@ -15,7 +17,11 @@ pub struct Prepared {
 
 #[derive(Clone)]
 pub struct Ready {
-    rendezvous: mpsc::Sender<(RendezvousRequest, oneshot::Sender<RendezvousResponse>)>,
+    rendezvous: mpsc::Sender<(
+        RendezvousRequest,
+        SocketAddr,
+        oneshot::Sender<RendezvousResponse>,
+    )>,
     echo: mpsc::Sender<(EchoRequest, oneshot::Sender<EchoResponse>)>,
 }
 
@@ -49,9 +55,11 @@ impl Node<Prepared> {
             mut echo,
         }) = self;
 
-        let rendezvous = spawn(move |message: RendezvousRequest| -> RendezvousResponse {
-            rendezvous.handle_request(message)
-        });
+        let rendezvous = spawn_with_addr(
+            move |message: RendezvousRequest, addr: SocketAddr| -> RendezvousResponse {
+                rendezvous.handle_request(message, addr)
+            },
+        );
 
         let echo =
             spawn(move |message: EchoRequest| -> EchoResponse { echo.handle_request(message) });
@@ -61,11 +69,11 @@ impl Node<Prepared> {
 }
 
 impl Node<Ready> {
-    pub async fn handle_request(&self, request: Request) -> Response {
+    pub async fn handle_request(&self, request: Request, remote_addr: SocketAddr) -> Response {
         match request {
             Request::Rendezvous(request) => {
                 let (send, recv) = oneshot::channel();
-                let _ = self.0.rendezvous.send((request, send)).await;
+                let _ = self.0.rendezvous.send((request, remote_addr, send)).await;
                 let response = recv.await.expect("Actor task has been killed");
                 Response::Rendezvous(response)
             }
@@ -90,6 +98,24 @@ where
     tokio::spawn(async move {
         while let Some((message, respond_to)) = receiver.recv().await {
             let response = h(message);
+            let _ = respond_to.send(response);
+        }
+    });
+
+    sender
+}
+
+fn spawn_with_addr<M, R, H>(mut h: H) -> mpsc::Sender<(M, SocketAddr, oneshot::Sender<R>)>
+where
+    H: FnMut(M, SocketAddr) -> R + Send + 'static,
+    M: Send + 'static,
+    R: Send + 'static,
+{
+    let (sender, mut receiver) = mpsc::channel::<(M, SocketAddr, oneshot::Sender<R>)>(32);
+
+    tokio::spawn(async move {
+        while let Some((message, addr, respond_to)) = receiver.recv().await {
+            let response = h(message, addr);
             let _ = respond_to.send(response);
         }
     });

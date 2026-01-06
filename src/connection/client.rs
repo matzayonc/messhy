@@ -13,6 +13,7 @@ use rustls::{
     pki_types::{CertificateDer, ServerName, UnixTime},
 };
 use std::{net::SocketAddr, sync::Arc};
+use tracing::debug;
 
 pub struct Client {
     endpoint: Endpoint,
@@ -38,7 +39,7 @@ impl Client {
     pub async fn connect(&self, server_addr: SocketAddr) -> Result<Connection> {
         let connection = self.endpoint.connect(server_addr, "localhost")?.await?;
 
-        println!("Connected to server at {server_addr}");
+        debug!(server = %server_addr, "connected to server");
         Ok(connection)
     }
 
@@ -53,7 +54,7 @@ impl Client {
         send.finish()?;
 
         let response = recv.read_to_end(1024 * 1024).await?;
-        println!("Received response: {} bytes", response.len());
+        debug!(bytes = response.len(), "received response");
 
         Ok(response)
     }
@@ -62,7 +63,11 @@ impl Client {
     ///
     /// # Errors
     /// Returns an error if the request cannot be sent or response cannot be received.
-    pub async fn send_request(connection: &Connection, request: &Request) -> Result<Response> {
+    pub async fn send_request(
+        connection: &Connection,
+        request: impl Into<Request>,
+    ) -> Result<Response> {
+        let request: Request = request.into();
         let request_bytes = encode_to_vec(request, bincode::config::standard())?;
         let response_bytes = Self::send_message(connection, &request_bytes).await?;
         let (response, _) = decode_from_slice(&response_bytes, bincode::config::standard())?;
@@ -75,8 +80,12 @@ impl Client {
     /// Returns an error if the datagram cannot be sent.
     pub fn send_datagram(connection: &Connection, data: &[u8]) -> Result<()> {
         connection.send_datagram(data.to_vec().into())?;
-        println!("Sent datagram: {} bytes", data.len());
+        debug!(bytes = data.len(), "sent datagram");
         Ok(())
+    }
+
+    pub fn local_addr(&self) -> Result<SocketAddr> {
+        Ok(self.endpoint.local_addr()?)
     }
 }
 

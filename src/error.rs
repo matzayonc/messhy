@@ -1,4 +1,7 @@
 use thiserror::Error;
+use tokio::sync::mpsc;
+
+use crate::messages::Request;
 
 #[derive(Error, Debug)]
 pub enum Error {
@@ -40,6 +43,9 @@ pub enum Error {
 
     #[error("Deserialization error: {0}")]
     Deserialization(#[from] bincode::error::DecodeError),
+
+    #[error("Channel send error: {0}")]
+    SendError(#[from] mpsc::error::SendError<Request>),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

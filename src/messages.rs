@@ -19,3 +19,15 @@ pub enum Response {
     Echo(EchoResponse),
     Error { message: String },
 }
+
+impl From<RendezvousRequest> for Request {
+    fn from(req: RendezvousRequest) -> Self {
+        Request::Rendezvous(req)
+    }
+}
+
+impl From<EchoRequest> for Request {
+    fn from(req: EchoRequest) -> Self {
+        Request::Echo(req)
+    }
+}
