@@ -1,24 +1,34 @@
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, net::SocketAddr};
 use tracing::info;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum RendezvousRequest {
-    Register { name: String },
-    RetrieveAll,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RendezvousResponse {
-    Registered { id: u64 },
-    AllRegistrations(Vec<Registration>),
-}
+use crate::service;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Registration {
     pub ip_address: SocketAddr,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequestMeta {
+    pub ip_address: SocketAddr,
+}
+
+pub trait Service {
+    type Request;
+    type Response;
+
+    fn handle_request(&mut self, request: Self::Request, meta: RequestMeta) -> Self::Response;
+}
+
+// Use the #[service] macro to generate RendezvousRequest, RendezvousResponse,
+// and the trait definition
+#[service]
+trait Rendezvous {
+    fn register(name: String) -> u64;
+    fn retrieve_all() -> Vec<Registration>;
+}
+
+// The actual service implementation with state
 pub struct RendezvousService {
     registrations: HashMap<u64, Registration>,
     next_id: u64,
@@ -37,34 +47,32 @@ impl RendezvousService {
             next_id: 1,
         }
     }
+}
 
-    pub fn handle_request(
-        &mut self,
-        request: RendezvousRequest,
-        ip_address: SocketAddr,
-    ) -> RendezvousResponse {
-        match request {
-            RendezvousRequest::Register { name } => {
-                let id = self.next_id;
-                self.next_id += 1;
+// Implement the Rendezvous trait methods
+impl Rendezvous for RendezvousService {
+    fn register(&mut self, name: String, meta: RequestMeta) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
 
-                let registration = Registration { ip_address };
+        let registration = Registration {
+            ip_address: meta.ip_address,
+        };
 
-                self.registrations.insert(id, registration);
+        self.registrations.insert(id, registration);
 
-                info!(name = %name, id = %id, ip = %ip_address, "registered client");
-                RendezvousResponse::Registered { id }
-            }
-            RendezvousRequest::RetrieveAll => {
-                let registrations = self
-                    .registrations
-                    .values()
-                    .cloned()
-                    .collect::<Vec<Registration>>();
+        info!(name = %name, id = %id, ip = %meta.ip_address, "registered client");
+        id
+    }
 
-                info!(count = registrations.len(), "retrieved all registrations");
-                RendezvousResponse::AllRegistrations(registrations)
-            }
-        }
+    fn retrieve_all(&mut self, _meta: RequestMeta) -> Vec<Registration> {
+        let registrations = self
+            .registrations
+            .values()
+            .cloned()
+            .collect::<Vec<Registration>>();
+
+        info!(count = registrations.len(), "retrieved all registrations");
+        registrations
     }
 }

@@ -6,7 +6,9 @@ use crate::{
     messages::{Request, Response},
     service::{
         echo::{EchoRequest, EchoResponse, EchoService},
-        rendezvous::{RendezvousRequest, RendezvousResponse, RendezvousService},
+        rendezvous::{
+            RendezvousRequest, RendezvousResponse, RendezvousService, RequestMeta, Service,
+        },
     },
 };
 
@@ -56,8 +58,9 @@ impl Node<Prepared> {
         }) = self;
 
         let rendezvous = spawn_with_addr(
-            move |message: RendezvousRequest, addr: SocketAddr| -> RendezvousResponse {
-                rendezvous.handle_request(message, addr)
+            move |message: RendezvousRequest, ip_address: SocketAddr| -> RendezvousResponse {
+                let meta = RequestMeta { ip_address };
+                rendezvous.handle_request(message, meta)
             },
         );
 

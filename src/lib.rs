@@ -5,3 +5,4 @@ pub mod node;
 pub mod service;
 
 pub use error::{Error, Result};
+pub use messhy_macros::service;

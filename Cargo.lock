@@ -401,6 +401,7 @@ name = "messhy"
 version = "0.1.0"
 dependencies = [
  "bincode",
+ "messhy-macros",
  "quinn",
  "rcgen",
  "rustls",
@@ -409,6 +410,15 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "messhy-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]

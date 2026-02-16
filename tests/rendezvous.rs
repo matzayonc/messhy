@@ -29,7 +29,7 @@ async fn test_register_request() {
     let response = Client::send_request(&connection, request).await.unwrap();
     assert_eq!(
         response,
-        Response::Rendezvous(RendezvousResponse::Registered { id: 1 })
+        Response::Rendezvous(RendezvousResponse::Register(1))
     );
 
     let request = RendezvousRequest::RetrieveAll;
@@ -41,7 +41,7 @@ async fn test_register_request() {
 
     assert_eq!(
         response,
-        Response::Rendezvous(RendezvousResponse::AllRegistrations(vec![Registration {
+        Response::Rendezvous(RendezvousResponse::RetrieveAll(vec![Registration {
             ip_address: expected_addr,
         }]))
     );
@@ -83,7 +83,7 @@ async fn test_retrieve_empty() {
             .unwrap();
         assert_eq!(
             response,
-            Response::Rendezvous(RendezvousResponse::Registered { id: 1 })
+            Response::Rendezvous(RendezvousResponse::Register(1))
         );
     }
 
@@ -99,13 +99,13 @@ async fn test_retrieve_empty() {
 
     assert_eq!(
         response,
-        Response::Rendezvous(RendezvousResponse::AllRegistrations(vec![Registration {
+        Response::Rendezvous(RendezvousResponse::RetrieveAll(vec![Registration {
             ip_address: "127.0.0.1:14439".parse().unwrap(),
         }]))
     );
 
     let registrations = match response {
-        Response::Rendezvous(RendezvousResponse::AllRegistrations(registrations)) => registrations,
+        Response::Rendezvous(RendezvousResponse::RetrieveAll(registrations)) => registrations,
         _ => panic!("Unexpected response"),
     };
     let bobs_registration = &registrations.get(0).unwrap();
